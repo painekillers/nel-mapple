@@ -21,6 +21,75 @@
   const modURL = document.currentScript.src;
   const reloadURL = new URL('/reload.png', modURL).href;
 
+  const appleGifURL = new URL("./apple.gif", modURL).href;
+
+  var appleImage = new Image();
+  var appleCanvas = document.createElement("canvas");
+  var appleCtx = appleCanvas.getContext("2d", {
+      willReadFrequently: true
+  });
+  var appleReady = false;
+
+  appleImage.onload = function () {
+      appleCanvas.width = appleImage.naturalWidth;
+      appleCanvas.height = appleImage.naturalHeight;
+      appleReady = true;
+      console.log("Apple GIF loaded!");
+  };
+
+  appleImage.onerror = function () {
+      console.error("Failed to load:", appleGifURL);
+  };
+
+  appleImage.crossOrigin = "anonymous";
+  appleImage.src = appleGifURL;
+
+  function applyAppleFrame() {
+    if (!appleReady || !G.currentMap) return;
+
+    var map = G.currentMap;
+
+    var w = appleImage.naturalWidth;
+    var h = appleImage.naturalHeight;
+
+    if (appleCanvas.width !== w || appleCanvas.height !== h) {
+        appleCanvas.width = w;
+        appleCanvas.height = h;
+    }
+
+    appleCtx.clearRect(0, 0, w, h);
+    appleCtx.drawImage(appleImage, 0, 0);
+
+    var pixels = appleCtx.getImageData(0, 0, w, h).data;
+
+    for (var x = 0; x < map.w; x++) {
+        for (var y = 0; y < map.h; y++) {
+            var x1 = Math.floor(x * w / map.w);
+            var x2 = Math.floor((x + 1) * w / map.w);
+            var y1 = Math.floor(y * h / map.h);
+            var y2 = Math.floor((y + 1) * h / map.h);
+
+            var brightness = 0;
+            var count = 0;
+
+            for (var py = y1; py < y2; py++) {
+                for (var px = x1; px < x2; px++) {
+                    var i = (py * w + px) * 4;
+
+                    brightness += pixels[i] * 0.299
+                                + pixels[i + 1] * 0.587
+                                + pixels[i + 2] * 0.114;
+
+                    count++;
+                }
+            }
+
+            map.tiles[x][y].explored =
+                (brightness / count >= 128) ? 1 : 2;
+        }
+    }
+  }
+
   console.warn(
       '%c⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠\n' +
       '%cThis mod wraps event callbacks, which means it is compatible with mods that replace event callbacks as long as it is loaded after them.\n\n' +
@@ -37,11 +106,11 @@
   function saveMapExploration() {
     var explored = [];
 
-    for (var x = 0; x < map.w; x++) {
+    for (var x = 0; x < G.currentMap.w; x++) {
         explored[x] = [];
 
-        for (var y = 0; y < map.h; y++) {
-            explored[x][y] = map.tiles[x][y].explored ? 1 : 0;
+        for (var y = 0; y < G.currentMap.h; y++) {
+            explored[x][y] = G.currentMap.tiles[x][y].explored ? 1 : 0;
         }
     }
 
@@ -51,11 +120,11 @@
   function loadMapExploration(explored) {
       if (!explored || explored.length === 0) return;
 
-      for (var x = 0; x < map.w; x++) {
-          for (var y = 0; y < map.h; y++) {
+      for (var x = 0; x < G.currentMap.w; x++) {
+          for (var y = 0; y < G.currentMap.h; y++) {
               if (explored[x] && explored[x][y]) {
-                  map.tiles[x][y].owner = 1;
-                  map.tiles[x][y].explored = 1;
+                  G.currentMap.tiles[x][y].owner = 1;
+                  G.currentMap.tiles[x][y].explored = 1;
               }
           }
       }
@@ -116,10 +185,19 @@
       
       createAppleBar();
 
+      G.funcs['game loaded'] = wrap(G.funcs['game loaded'], [saveMapExploration]);
+
       G.funcs['new day'] = wrap(G.funcs['new day'], [], [function doApple() {
 
         if (G.settingsByName["appling"].value) {
+          if (G.appleFrame === 0) {
+            saveMapExploration();
+          }
+
+          applyAppleFrame();
+
           G.appleFrame++;
+
         }
 
       }]);
