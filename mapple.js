@@ -34,90 +34,174 @@
   var appleReady = false;
 
   async function loadAppleGif() {
-      try {
-          // Import the GIF decoder
-          const { parseGIF, decompressFrames } =
-              await import("https://esm.sh/gifuct-js");
+    try {
+        // Import the GIF decoder
+        const { parseGIF, decompressFrames } =
+            await import("https://esm.sh/gifuct-js");
 
-          // Download and decode the GIF
-          const response = await fetch(appleGifURL);
-          if (!response.ok) {
-              throw new Error("GIF download failed: " + response.status);
-          }
+        // Download and decode the GIF
+        const response = await fetch(appleGifURL);
+        if (!response.ok) {
+            throw new Error("GIF download failed: " + response.status);
+        }
 
-          const buffer = await response.arrayBuffer();
-          const gif = parseGIF(buffer);
-          const frames = decompressFrames(gif, true);
+        const buffer = await response.arrayBuffer();
+        const gif = parseGIF(buffer);
+        const frames = decompressFrames(gif, true);
 
-          const width = gif.lsd.width;
-          const height = gif.lsd.height;
+        const width = gif.lsd.width;
+        const height = gif.lsd.height;
 
-          appleCanvas.width = width;
-          appleCanvas.height = height;
+        appleCanvas.width = width;
+        appleCanvas.height = height;
 
-          // Composite the individual GIF patches into full frames
-          let previousFrame = null;
-          let previousRestore = null;
+        // Start with a transparent canvas
+        appleCtx.clearRect(0, 0, width, height);
 
-          for (const frame of frames) {
-              // Apply the previous frame's disposal instruction
-              if (previousFrame) {
-                  if (previousFrame.disposalType === 2) {
-                      const d = previousFrame.dims;
-                      appleCtx.clearRect(
-                          d.left, d.top, d.width, d.height
-                      );
-                  } else if (
-                      previousFrame.disposalType === 3 &&
-                      previousRestore
-                  ) {
-                      appleCtx.putImageData(previousRestore, 0, 0);
-                  }
-              }
+        let previousFrame = null;
+        let previousRestore = null;
 
-              // Save the canvas before drawing this frame if needed
-              const restoreBefore = frame.disposalType === 3
-                  ? appleCtx.getImageData(0, 0, width, height)
-                  : null;
+        // Temporary canvas for drawing transparent patches
+        const tempCanvas = document.createElement("canvas");
+        const tempCtx = tempCanvas.getContext("2d");
 
-              // Draw this frame's patch at its proper position
-              const patch = new ImageData(
-                  new Uint8ClampedArray(frame.patch),
-                  frame.dims.width,
-                  frame.dims.height
-              );
+        for (const frame of frames) {
 
-              appleCtx.putImageData(
-                  patch,
-                  frame.dims.left,
-                  frame.dims.top
-              );
+            // Apply the previous frame's disposal method
+            if (previousFrame) {
 
-              // Save a complete copy of the composed frame
-              appleFrames.push(
-                  appleCtx.getImageData(0, 0, width, height)
-              );
+                if (previousFrame.disposalType === 2) {
+                    const d = previousFrame.dims;
 
-              previousFrame = frame;
-              previousRestore = restoreBefore;
-          }
+                    appleCtx.clearRect(
+                        d.left,
+                        d.top,
+                        d.width,
+                        d.height
+                    );
 
-          appleReady = true;
-          console.log("Decoded GIF frames:", appleFrames.length);
+                } else if (
+                    previousFrame.disposalType === 3 &&
+                    previousRestore
+                ) {
+                    appleCtx.putImageData(previousRestore, 0, 0);
+                }
+            }
 
-      } catch (error) {
-          console.error("GIF decoding failed:", error);
-      }
+            // Save canvas state before drawing if disposal is 3
+            const restoreBefore = frame.disposalType === 3
+                ? appleCtx.getImageData(0, 0, width, height)
+                : null;
+
+            // Create the frame patch
+            const patch = new ImageData(
+                new Uint8ClampedArray(frame.patch),
+                frame.dims.width,
+                frame.dims.height
+            );
+
+            // Draw patch onto temporary canvas
+            tempCanvas.width = frame.dims.width;
+            tempCanvas.height = frame.dims.height;
+
+            tempCtx.putImageData(patch, 0, 0);
+
+            // Composite patch over the existing canvas.
+            // drawImage preserves existing pixels where patch is transparent.
+            appleCtx.drawImage(
+                tempCanvas,
+                frame.dims.left,
+                frame.dims.top
+            );
+
+            // Store the complete composited frame
+            appleFrames.push(
+                appleCtx.getImageData(0, 0, width, height)
+            );
+
+            previousFrame = frame;
+            previousRestore = restoreBefore;
+        }
+
+        appleReady = true;
+
+        console.log("Decoded GIF frames:", appleFrames.length);
+
+    } catch (error) {
+        console.error("GIF decoding failed:", error);
+    }
   }
 
   loadAppleGif();
-
 
   appleImage.crossOrigin = "anonymous";
   appleImage.src = appleGifURL;
 
   function getBrightness(brightness, count) {
+    if (count === 0) return 0;
     return Math.max(0, Math.min(1, brightness / (count * 255)));
+  }
+
+  function createApplePreview() {
+      let preview = document.getElementById("applePreview");
+      if (preview) return preview;
+
+      preview = document.createElement("div");
+      preview.id = "applePreview";
+
+      preview.style.cssText = `
+          position: fixed;
+          bottom: 15px;
+          right: 15px;
+          z-index: 999999;
+          background: #222;
+          border: 1px solid #777;
+          border-radius: 5px;
+          padding: 6px;
+          width: 164px;
+          color: white;
+          font: 11px monospace;
+          pointer-events: none;
+      `;
+
+      preview.innerHTML = `
+          <canvas id="applePreviewCanvas"
+              style="width: 150px; height: 150px; image-rendering: pixelated;">
+          </canvas>
+          <div id="applePreviewLabel" style="margin-top: 4px;">
+              Waiting for GIF...
+          </div>
+      `;
+
+      document.body.appendChild(preview);
+      return preview;
+  }
+
+  function updateApplePreview(frameIndex) {
+      const preview = createApplePreview();
+
+      const previewCanvas = document.getElementById(
+          "applePreviewCanvas"
+      );
+
+      if (
+          previewCanvas.width !== appleCanvas.width ||
+          previewCanvas.height !== appleCanvas.height
+      ) {
+          previewCanvas.width = appleCanvas.width;
+          previewCanvas.height = appleCanvas.height;
+      }
+
+      const previewCtx = previewCanvas.getContext("2d");
+
+      previewCtx.clearRect(
+          0, 0, previewCanvas.width, previewCanvas.height
+      );
+
+      previewCtx.drawImage(appleCanvas, 0, 0);
+
+      document.getElementById("applePreviewLabel").textContent =
+          `Frame: ${frameIndex + 1} / ${appleFrames.length}`;
   }
 
   
@@ -128,6 +212,8 @@
 
       // Display the exact decoded frame selected by G.appleFrame
       appleCtx.putImageData(appleFrames[frameIndex], 0, 0);
+
+      updateApplePreview(frameIndex);
 
       const pixels = appleCtx.getImageData(
           0, 0,
