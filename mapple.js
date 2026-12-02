@@ -45,7 +45,14 @@
   appleImage.src = appleGifURL;
 
   function applyAppleFrame() {
+    console.log("applyAppleFrame called");
+    console.log("appleReady:", appleReady);
+    console.log("currentMap:", G.currentMap);
     if (!appleReady || !G.currentMap) return;
+
+    console.log("Applying Apple frame", G.appleFrame);
+    console.log("Map dimensions:", G.currentMap.w, G.currentMap.h);
+    console.log("GIF ready:", appleReady);
 
     var map = G.currentMap;
 
@@ -88,6 +95,16 @@
                 (brightness / count >= 128) ? 1 : 2;
         }
     }
+
+    G.updateMapForOwners(map);
+    G.updateMapDisplay();
+
+    console.log(
+      "Sample tile values:",
+      G.currentMap.tiles[0][0].explored,
+      G.currentMap.tiles[1][0].explored,
+      G.currentMap.tiles[2][0].explored
+    );
   }
 
   console.warn(
@@ -104,30 +121,36 @@
   const originalMap = []
 
   function saveMapExploration() {
-    var explored = [];
 
     for (var x = 0; x < G.currentMap.w; x++) {
-        explored[x] = [];
+        originalMap[x] = [];
 
         for (var y = 0; y < G.currentMap.h; y++) {
-            explored[x][y] = G.currentMap.tiles[x][y].explored ? 1 : 0;
+            originalMap[x][y] = {
+                owner: G.currentMap.tiles[x][y].owner,
+                explored: G.currentMap.tiles[x][y].explored
+            };
         }
     }
-
-    return explored;
   }
 
   function loadMapExploration(explored) {
+      console.log(explored);
       if (!explored || explored.length === 0) return;
 
       for (var x = 0; x < G.currentMap.w; x++) {
           for (var y = 0; y < G.currentMap.h; y++) {
               if (explored[x] && explored[x][y]) {
-                  G.currentMap.tiles[x][y].owner = 1;
-                  G.currentMap.tiles[x][y].explored = 1;
+                  G.currentMap.tiles[x][y].owner = explored[x][y].owner;
+                  G.currentMap.tiles[x][y].explored = explored[x][y].explored;
               }
           }
       }
+
+      G.updateMapForOwners(G.currentMap);
+      G.updateMapDisplay();
+
+      console.warn("Map exploration state restored.");
   }
 
   function createAppleBar() {
@@ -171,7 +194,7 @@
       const appleSetting = {
         name: "appling",
         type: "toggle",
-        def: 0,
+        def: 1,
         onChange: function () {
           const button = l("appleToggle");
           if (!button) return;
@@ -190,6 +213,7 @@
       G.funcs['new day'] = wrap(G.funcs['new day'], [], [function doApple() {
 
         if (G.settingsByName["appling"].value) {
+
           if (G.appleFrame === 0) {
             saveMapExploration();
           }
