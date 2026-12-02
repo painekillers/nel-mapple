@@ -44,6 +44,10 @@
   appleImage.crossOrigin = "anonymous";
   appleImage.src = appleGifURL;
 
+  function getBrightness(brightness, count) {
+    return Math.max(0, Math.min(1, brightness - 0.01 / (count * 255)));
+  }
+
   function applyAppleFrame() {
     console.log("applyAppleFrame called");
     console.log("appleReady:", appleReady);
@@ -90,12 +94,9 @@
                     count++;
                 }
             }
-
-            map.tiles[x][y].owner =
-                (brightness / count >= 128) ? 1 : 0;
           
             map.tiles[x][y].explored = 
-                (brightness / count >= 128) ? 1 : 0;
+              getBrightness(brightness, count)
         }
     }
 
