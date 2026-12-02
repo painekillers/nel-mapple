@@ -91,8 +91,11 @@
                 }
             }
 
-            map.tiles[x][y].explored =
-                (brightness / count >= 128) ? 1 : 2;
+            map.tiles[x][y].owner =
+                (brightness / count >= 128) ? 1 : 0;
+          
+            map.tiles[x][y].explored = 
+                (brightness / count >= 128) ? 1 : 0;
         }
     }
 
