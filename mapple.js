@@ -1,10 +1,15 @@
 (() => {
   function wrap(f, before = [], after = []) {
+
+    if(!f) {
+      console.warn('Attempting to wrap a non-existent function, the proxy will still be created.')
+    }
+
     return function (...args) {
         for (const func of before)
             func.apply(this, args);
 
-        const result = f.apply(this, args);
+        const result = f?.apply(this, args);
 
         for (const func of after)
             func.apply(this, args);
@@ -27,6 +32,35 @@
       'color: #c45a00; font-size: 22px; font-weight: bold;'
   );
 
+  const originalMap = []
+
+  function saveMapExploration() {
+    var explored = [];
+
+    for (var x = 0; x < map.w; x++) {
+        explored[x] = [];
+
+        for (var y = 0; y < map.h; y++) {
+            explored[x][y] = map.tiles[x][y].explored ? 1 : 0;
+        }
+    }
+
+    return explored;
+  }
+
+  function loadMapExploration(explored) {
+      if (!explored || explored.length === 0) return;
+
+      for (var x = 0; x < map.w; x++) {
+          for (var y = 0; y < map.h; y++) {
+              if (explored[x] && explored[x][y]) {
+                  map.tiles[x][y].owner = 1;
+                  map.tiles[x][y].explored = 1;
+              }
+          }
+      }
+  }
+
   function createAppleBar() {
 
     const originalBar = document.querySelector('#mapHeader .ifDebug');
@@ -47,7 +81,7 @@
       tooltip: '<div class="barred">Reset</div> Reset the map to the normal state.',
       onclick: function () {
         G.appleFrame = 0;
-        // Reset the map yo
+        loadMapExploration(originalMap);
       }
     });
     
@@ -80,9 +114,15 @@
 
       G.settingsByName["appling"] = appleSetting;
       
-      //G.NewGameConfirm = wrap(G.NewGameConfirm, [createAppleBar]);
-
       createAppleBar();
+
+      G.funcs['new day'] = wrap(G.funcs['new day'], [], [function doApple() {
+
+        if (G.settingsByName["appling"].value) {
+          G.appleFrame++;
+        }
+
+      }]);
     }
   })
 })();
