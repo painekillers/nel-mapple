@@ -24,92 +24,153 @@
   const appleGifURL = new URL("./apple.gif", modURL).href;
 
   var appleImage = new Image();
+  
   var appleCanvas = document.createElement("canvas");
   var appleCtx = appleCanvas.getContext("2d", {
       willReadFrequently: true
   });
+
+  var appleFrames = [];
   var appleReady = false;
 
-  appleImage.onload = function () {
-      appleCanvas.width = appleImage.naturalWidth;
-      appleCanvas.height = appleImage.naturalHeight;
-      appleReady = true;
-      console.log("Apple GIF loaded!");
-  };
+  async function loadAppleGif() {
+      try {
+          // Import the GIF decoder
+          const { parseGIF, decompressFrames } =
+              await import("https://esm.sh/gifuct-js");
 
-  appleImage.onerror = function () {
-      console.error("Failed to load:", appleGifURL);
-  };
+          // Download and decode the GIF
+          const response = await fetch(appleGifURL);
+          if (!response.ok) {
+              throw new Error("GIF download failed: " + response.status);
+          }
+
+          const buffer = await response.arrayBuffer();
+          const gif = parseGIF(buffer);
+          const frames = decompressFrames(gif, true);
+
+          const width = gif.lsd.width;
+          const height = gif.lsd.height;
+
+          appleCanvas.width = width;
+          appleCanvas.height = height;
+
+          // Composite the individual GIF patches into full frames
+          let previousFrame = null;
+          let previousRestore = null;
+
+          for (const frame of frames) {
+              // Apply the previous frame's disposal instruction
+              if (previousFrame) {
+                  if (previousFrame.disposalType === 2) {
+                      const d = previousFrame.dims;
+                      appleCtx.clearRect(
+                          d.left, d.top, d.width, d.height
+                      );
+                  } else if (
+                      previousFrame.disposalType === 3 &&
+                      previousRestore
+                  ) {
+                      appleCtx.putImageData(previousRestore, 0, 0);
+                  }
+              }
+
+              // Save the canvas before drawing this frame if needed
+              const restoreBefore = frame.disposalType === 3
+                  ? appleCtx.getImageData(0, 0, width, height)
+                  : null;
+
+              // Draw this frame's patch at its proper position
+              const patch = new ImageData(
+                  new Uint8ClampedArray(frame.patch),
+                  frame.dims.width,
+                  frame.dims.height
+              );
+
+              appleCtx.putImageData(
+                  patch,
+                  frame.dims.left,
+                  frame.dims.top
+              );
+
+              // Save a complete copy of the composed frame
+              appleFrames.push(
+                  appleCtx.getImageData(0, 0, width, height)
+              );
+
+              previousFrame = frame;
+              previousRestore = restoreBefore;
+          }
+
+          appleReady = true;
+          console.log("Decoded GIF frames:", appleFrames.length);
+
+      } catch (error) {
+          console.error("GIF decoding failed:", error);
+      }
+  }
+
+  loadAppleGif();
+
 
   appleImage.crossOrigin = "anonymous";
   appleImage.src = appleGifURL;
 
   function getBrightness(brightness, count) {
-    return Math.max(0, Math.min(1, brightness - 0.01 / (count * 255)));
+    return Math.max(0, Math.min(1, brightness / (count * 255)));
   }
 
+  
   function applyAppleFrame() {
-    console.log("applyAppleFrame called");
-    console.log("appleReady:", appleReady);
-    console.log("currentMap:", G.currentMap);
-    if (!appleReady || !G.currentMap) return;
+      if (!appleReady || !G.currentMap) return;
 
-    console.log("Applying Apple frame", G.appleFrame);
-    console.log("Map dimensions:", G.currentMap.w, G.currentMap.h);
-    console.log("GIF ready:", appleReady);
+      const frameIndex = G.appleFrame % appleFrames.length;
 
-    var map = G.currentMap;
+      // Display the exact decoded frame selected by G.appleFrame
+      appleCtx.putImageData(appleFrames[frameIndex], 0, 0);
 
-    var w = appleImage.naturalWidth;
-    var h = appleImage.naturalHeight;
+      const pixels = appleCtx.getImageData(
+          0, 0,
+          appleCanvas.width,
+          appleCanvas.height
+      ).data;
 
-    if (appleCanvas.width !== w || appleCanvas.height !== h) {
-        appleCanvas.width = w;
-        appleCanvas.height = h;
-    }
+      const w = appleCanvas.width;
+      const h = appleCanvas.height;
 
-    appleCtx.clearRect(0, 0, w, h);
-    appleCtx.drawImage(appleImage, 0, 0);
+      for (let x = 0; x < G.currentMap.w; x++) {
+          for (let y = 0; y < G.currentMap.h; y++) {
+              const x1 = Math.floor(x * w / G.currentMap.w);
+              const x2 = Math.floor((x + 1) * w / G.currentMap.w);
+              const y1 = Math.floor(y * h / G.currentMap.h);
+              const y2 = Math.floor((y + 1) * h / G.currentMap.h);
 
-    var pixels = appleCtx.getImageData(0, 0, w, h).data;
+              let brightness = 0;
+              let count = 0;
 
-    for (var x = 0; x < map.w; x++) {
-        for (var y = 0; y < map.h; y++) {
-            var x1 = Math.floor(x * w / map.w);
-            var x2 = Math.floor((x + 1) * w / map.w);
-            var y1 = Math.floor(y * h / map.h);
-            var y2 = Math.floor((y + 1) * h / map.h);
+              for (let py = y1; py < y2; py++) {
+                  for (let px = x1; px < x2; px++) {
+                      const i = (py * w + px) * 4;
 
-            var brightness = 0;
-            var count = 0;
+                      brightness +=
+                          pixels[i] * 0.299 +
+                          pixels[i + 1] * 0.587 +
+                          pixels[i + 2] * 0.114;
 
-            for (var py = y1; py < y2; py++) {
-                for (var px = x1; px < x2; px++) {
-                    var i = (py * w + px) * 4;
+                      count++;
+                  }
+              }
 
-                    brightness += pixels[i] * 0.299
-                                + pixels[i + 1] * 0.587
-                                + pixels[i + 2] * 0.114;
+              G.currentMap.tiles[x][y].explored = getBrightness(brightness, count);
+          }
+      }
 
-                    count++;
-                }
-            }
-          
-            map.tiles[x][y].explored = 
-              getBrightness(brightness, count)
-        }
-    }
+      console.log("Applied GIF frame:", frameIndex);
 
-    G.updateMapForOwners(map);
-    G.updateMapDisplay();
-
-    console.log(
-      "Sample tile values:",
-      G.currentMap.tiles[0][0].explored,
-      G.currentMap.tiles[1][0].explored,
-      G.currentMap.tiles[2][0].explored
-    );
+      G.updateMapForOwners(G.currentMap);
+      G.updateMapDisplay();
   }
+
 
   console.warn(
       '%c⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠⚠\n' +
@@ -120,6 +181,15 @@
       'color: #c45a00; font-size: 22px; font-weight: bold;',
       'color: #2456a6; font-size: 14px; font-weight: bold;',
       'color: #c45a00; font-size: 22px; font-weight: bold;'
+  );
+
+  console.warn(
+      '%c!!!!!!!!!!!!!!!!!!!!!!\n' +
+      '%cThis mod intrusively replaces G.resizeMapDisplay()\n' + //Have to do this sadly
+      '%c!!!!!!!!!!!!!!!!!!!!!!\n',
+      'color: #ff0000; font-size: 22px; font-weight: bold;',
+      'color: #ffae00; font-size: 14px; font-weight: bold;',
+      'color: #ff0000; font-size: 22px; font-weight: bold;'
   );
 
   const originalMap = []
@@ -211,6 +281,35 @@
       G.settingsByName["appling"] = appleSetting;
       
       createAppleBar();
+
+      G.resizeMapDisplay=function() {
+        //var w=Math.max(128,G.w*0.2);
+        var w=Math.max(128,l('sections').offsetWidth);
+        var h=l('mapSection').offsetHeight-10;
+        if (l('mapHeader')) h-=l('mapHeader').offsetHeight;
+        w=Math.floor(Math.max(16,w));
+        h=Math.floor(Math.max(16,h));
+        l('cornerMap').style.width=(w)+'px';
+        l('cornerMap').style.height=(h)+'px';
+        
+        if (l('landBox')) l('landBox').style.marginRight=(w+4)+'px';
+        l('mapBreakdown').style.marginRight=(w+4+21)+'px';
+        
+        G.mapW=w;
+        G.mapH=h;
+        
+        if (G.currentMap)
+        {
+          var ts=16;//tile size
+          var map=G.currentMap;
+          l('mapSurface').style.left=(-G.mapW/2)+'px';
+          l('mapSurface').style.top=(-G.mapH/2)+'px';
+          l('mapSurface').style.width=(map.w*ts+G.mapW)+'px';
+          l('mapSurface').style.height=(map.h*ts+G.mapH)+'px';
+        }
+      }
+
+      l('landDiv').style.display = "none";
 
       G.funcs['game loaded'] = wrap(G.funcs['game loaded'], [saveMapExploration]);
 
